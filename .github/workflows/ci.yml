@@ -1,0 +1,108 @@
+name: TRG Enterprise DWH POC — CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "schema/**"
+      - "etl/**"
+      - "powerbi/**"
+      - "tests/**"
+      - ".github/workflows/ci.yml"
+
+  push:
+    branches: [main]
+    paths:
+      - "schema/**"
+      - "etl/**"
+      - "powerbi/**"
+      - "tests/**"
+
+jobs:
+  schema-validation:
+    name: Schema & Pipeline Assertions
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install pandas pyarrow requests
+
+      - name: Run schema assertions
+        run: python tests/assert_schema.py
+
+  etl-syntax-check:
+    name: ETL Script Syntax Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ETL dependencies
+        run: |
+          pip install --upgrade pip
+          pip install pandas pyarrow requests
+
+      - name: Syntax check — extract.py
+        run: python -m py_compile etl/extract.py && echo "extract.py OK"
+
+      - name: Syntax check — transform.py
+        run: python -m py_compile etl/transform.py && echo "transform.py OK"
+
+      - name: Syntax check — load.py
+        run: python -m py_compile etl/load.py && echo "load.py OK"
+
+      - name: Syntax check — semantic_model.py
+        run: python -m py_compile powerbi/semantic_model.py && echo "semantic_model.py OK"
+
+  powerbi-model-check:
+    name: Power BI Semantic Model — DAX Registry
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Generate DAX registry
+        run: python powerbi/semantic_model.py --output dax_registry
+
+      - name: Verify DAX registry produced
+        run: |
+          if [ -f "powerbi/output/dax_measures.json" ]; then
+            echo "DAX registry generated successfully"
+            cat powerbi/output/dax_measures.json | python -c "import sys, json; d=json.load(sys.stdin); print(f'Measures: {len(d[\"measures\"])}')"
+          else
+            echo "ERROR: dax_measures.json not found" && exit 1
+          fi
+
+      - name: Generate SQL views
+        run: python powerbi/semantic_model.py --output sql
+
+      - name: Verify SQL views produced
+        run: |
+          if [ -f "powerbi/output/powerbi_views.sql" ]; then
+            echo "SQL views generated successfully"
+            wc -l powerbi/output/powerbi_views.sql
+          else
+            echo "ERROR: powerbi_views.sql not found" && exit 1
+          fi
